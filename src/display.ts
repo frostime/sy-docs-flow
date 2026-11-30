@@ -2,7 +2,6 @@ import {
     showMessage,
     Dialog,
     openTab,
-    IModel,
 } from "siyuan";
 
 import type DocsFlowPlugin from ".";
@@ -16,7 +15,7 @@ export class TabHub {
     tabs: {
         [key: string]: {
             rule: MatchRule;
-            tab: () => IModel;
+            tab: (options: { tab: any; data: any }) => any;
         }
     }
 

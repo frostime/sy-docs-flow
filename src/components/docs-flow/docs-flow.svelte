@@ -11,6 +11,8 @@
     import Protyle from "./protyle.svelte";
     import { createEventDispatcher, onMount, setContext } from "svelte";
     import { throttle, firstPara2Parent, isMobile } from "@/utils";
+    import { applySort, type OrderApplyResult } from "@/sort";
+    import { sortStatusText } from "@/sort-text";
 
     import Toolbar from "./docs-flow-toolbar.svelte";
 
@@ -27,6 +29,16 @@
     let loadLength: number = config.dynamicLoading.capacity; //每次动态加载的文档数量
     let shiftLength: number = config.dynamicLoading.shift; //每次动态加载时的偏移量
     let loadIdList: DocumentId[] = []; //当前动态加载的文档列表
+    let rawDocumentIds: DocumentId[] = []; //规则拉取到的原始顺序, 所有展示顺序都从它计算
+    const currentOrder = (): FlowOrder => {
+        const order = config.order;
+        const by = order?.by;
+        const dir = order?.dir;
+        return {
+            by: by === "title" || by === "siblingTitle" ? by : "fetch",
+            dir: dir === "desc" ? "desc" : "asc"
+        };
+    };
 
     setContext("getAllDocIds", () => {
         return listDocumentIds;
@@ -36,15 +48,48 @@
         return loadIdList;
     });
 
+    /**
+     * 刷新与排序共用的请求编号.
+     * 异步结果返回时若编号已过期, 说明期间有更新的操作, 该结果必须丢弃,
+     * 否则较早的排序请求会覆盖用户后来的选择.
+     */
+    let requestSeq = 0;
+    const beginRequest = () => ++requestSeq;
+    const isLatestRequest = (seq: number) => seq === requestSeq;
+
     const reInit = async () => {
-        let ids = await rule.fetch();
-        // listDocumentIds = ids;
-        listDocumentIds = await firstPara2Parent(ids);
+        const seq = beginRequest();
+        const ids = await rule.fetch();
+        if (!isLatestRequest(seq)) return;
+        // 先等待转换结果, 校验序号后再写入, 避免旧刷新的结果覆盖原始列表
+        const parents = await firstPara2Parent(ids);
+        if (!isLatestRequest(seq)) return;
+        rawDocumentIds = parents;
+        const result = await applySort(rawDocumentIds, currentOrder(), navigator.language);
+        if (!isLatestRequest(seq)) return;
+        listDocumentIds = result.ids;
         if (!ids || ids.length === 0) {
             showMessage("No matching docs found.");
             return;
         }
         updateLoadIdList();
+        // 自动应用排序失败或未完整应用时, 同样告知用户, 而不是静默回退原序
+        if (!result.status.applied) {
+            showMessage(sortStatusText(result.status), 5000);
+        }
+    };
+
+    /** 工具栏更新排序依据/方向: 从原始顺序重排, 不重新拉取文档 */
+    export const reapplyOrder = async (order: FlowOrder): Promise<OrderApplyResult> => {
+        const seq = beginRequest();
+        const result = await applySort(rawDocumentIds, order, navigator.language);
+        if (!isLatestRequest(seq)) {
+            // 已被更新的排序或刷新取代: 不改列表, 也不提示排序成功
+            return { applied: false, status: result.status };
+        }
+        listDocumentIds = result.ids;
+        updateLoadIdList();
+        return { applied: true, status: result.status };
     };
 
     onMount(async () => {
@@ -219,9 +264,9 @@
         bind:rule
         bind:config
         bind:listDocumentIds
-        {updateLoadIdList}
         {dispatch}
         {reInit}
+        {reapplyOrder}
     />
 
     <div
