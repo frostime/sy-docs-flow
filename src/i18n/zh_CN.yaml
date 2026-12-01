@@ -20,10 +20,26 @@ button:
     openInDocFlow: 文档流中打开
     openBackInDocFlow: 文档流-反链
     moreConfig: 更多配置
+sort:
+    title: 排序
+    byFetch: 检索顺序
+    byTitle: 全局标题
+    bySiblingTitle: 同层标题
+    asc: 升序
+    desc: 降序
+    current: 当前
+    processing: 处理中...
+    failed: 失败
+    ok: 排序完成
+    partial: 部分文档未取到信息, 已保留这些文档但排序未完整应用
+    queryFailed: 查询失败, 保持原序
+    noInfo: 未取到文档信息, 保持原序
+    hint: 切换排序不重新取数; 标题排序会额外查询文档信息。同层标题只保持当前结果中已有的直接父子关系, 父文档始终在子文档前
 msg:
     alterSaved: 更改已经保存的规则
     alterDone: 更改完毕!
     saveDone: 保存成功!
+    invalidOffspringInput: "文档 ID 或层级无效。格式: <id> 或 <id>:<非负整数>"
 defaultSetting:
     descriptioin: "注: 本小节设置会作为每个文档流的默认配置"
     descriptioinSpecific: "注: 本小节设置会仅在当前文档流生效"
@@ -54,7 +70,7 @@ editRuleVal:
     IdList: 请填写若干块 ID, 以换行符分隔
     DocBacklinks: 请填写一个块 ID
     DocBackmentions: 请填写一个块 ID
-    OffspringDocument: 请填写一个块 ID
+    OffspringDocument: "请填写文档 ID，或 <id>:<非负整数>。仅填 ID 表示遍历全部层级；根文档算第 0 层。例如 20240101120000-abcdefg:2 表示根及其下前两层"
     BlockBacklinks: 请填写一个块 ID
     DailyNote: 请填写笔记本ID
 selectNotebook: 请选择笔记本

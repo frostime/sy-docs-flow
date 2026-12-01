@@ -11,7 +11,7 @@ import * as api from "@/api";
 import {
     getBacklink2, sql, getBlockByID, listDocTree, getBacklinkDoc, getBackmentionDoc, request
 } from "@/api";
-import { getChildDocs, getActiveTab, simpleHash } from "./utils";
+import { getChildDocs, getActiveTab, simpleHash, i18n } from "./utils";
 import { setting } from "./settings";
 
 import PromiseLimitPool from "./libs/promise-pool";
@@ -35,6 +35,7 @@ export abstract class MatchRule {
             breadcrumb: setting.protyleBreadcrumb,
             protyleTitle: setting.protyleTitle,
             readonly: setting.protyleReadonly,
+            order: { by: "fetch", dir: "asc" } as FlowOrder,
             dynamicLoading: {
                 enabled: setting.dynamicLoadingEnabled,
                 capacity: setting.dynamicLoadingCapacity,
@@ -62,6 +63,7 @@ export abstract class MatchRule {
         for (let key in rule.config) {
             this.config[key] = rule.config[key];
         }
+        delete (this.config as any).depth;
     }
 
     // emptyResult(): IRuleFetchData {
@@ -96,7 +98,7 @@ export abstract class MatchRule {
         console.log('Merge config:', config);
         //将 source 的配置合并到 target
         const merge = (target: object, source?: object) => {
-            if (source === undefined) {
+            if (source === undefined || source === null || typeof source !== "object") {
                 return;
             }
             for (let key in target) {
@@ -113,14 +115,58 @@ export abstract class MatchRule {
     }
 }
 
-const matchIDFormat = (id: string) => {
-    let match = id.match(/^\d{14}-[a-z0-9]{7}$/);
-    if (match) {
+const matchIDFormat = (id: unknown): boolean => {
+    if (typeof id === "string" && /^\d{14}-[a-z0-9]{7}$/.test(id)) {
         return true;
-    } else {
-        showMessage("Invalid ID Format", 5000, 'error');
-        return false;
     }
+    showMessage("Invalid ID Format", 5000, 'error');
+    return false;
+}
+
+/**
+ * 文档树规则输入: `<id>` 表示不限层数, `<id>:<depth>` 表示根及前 N 层.
+ * 根文档算第 0 层; `:02` 会被规范为 `:2`, 避免同一条件产生不同 hash.
+ */
+const parseOffspringInput = (input: unknown): { value: string; id: string; depth?: number } | null => {
+    if (typeof input !== "string") return null;
+    const match = input.trim().match(/^(\d{14}-[a-z0-9]{7})(?::(\d+))?$/);
+    if (!match) return null;
+    const id = match[1];
+    const depth = match[2] === undefined ? undefined : Number(match[2]);
+    if (depth !== undefined && !Number.isSafeInteger(depth)) return null;
+    return {
+        value: depth === undefined ? id : `${id}:${depth}`,
+        id,
+        depth
+    };
+}
+
+/**
+ * 按先序深度优先收集文档树中的文档 ID.
+ * 排序由工具栏的「排序」按钮在展示层完成, 这里保持内核原序.
+ * @param maxDepth 向下遍历的层数; 0 仅根文档, 1 含直接子文档, Infinity 遍历全部层级
+ */
+const collectDocIdsByDepth = async (rootId: DocumentId, maxDepth: number): Promise<DocumentId[]> => {
+    const block = await getBlockByID(rootId);
+    if (!block) {
+        return [];
+    }
+    const path = block.path.replace(/\.sy$/, '');
+    const nodes: IDocTreeNode[] = await listDocTree(block.box, path);
+    const listDocId: DocumentId[] = [rootId];
+    const dfs = (node: IDocTreeNode, level: number) => {
+        if (level > maxDepth) return;
+        listDocId.push(node.id);
+        if (node.children) {
+            for (let child of node.children) {
+                dfs(child, level + 1);
+            }
+        }
+    };
+    for (let node of nodes ?? []) {
+        dfs(node, 1);
+    }
+    return listDocId;
 }
 
 class ChildDocument extends MatchRule {
@@ -146,7 +192,7 @@ class ChildDocument extends MatchRule {
     }
 
     validateInput(): boolean {
-        return matchIDFormat(this.input) !== null;
+        return matchIDFormat(this.input);
     }
 
     async fetch() {
@@ -176,40 +222,32 @@ class OffspringDocument extends MatchRule {
         this.updateInput(docId);
     }
 
-    updateInput(docId: DocumentId) {
-        this.input = docId;
-        this.hash = `OffspringDocument@${docId}`;
+    updateInput(input: DocumentId | string) {
+        // 非法值先按原样写入, validateInput 会提示并交由编辑框回滚
+        const parsed = parseOffspringInput(input);
+        this.input = parsed ? parsed.value : input;
+        this.hash = `OffspringDocument@${this.input}`;
     }
 
     validateInput(): boolean {
-        return matchIDFormat(this.input) !== null;
+        const parsed = parseOffspringInput(this.input);
+        if (!parsed) {
+            const message = (i18n as any)?.msg?.invalidOffspringInput ?? "Invalid document ID or depth";
+            showMessage(message, 5000, 'error');
+            return false;
+        }
+        return matchIDFormat(parsed.id);
     }
 
     async fetch() {
         this.eof = true;
-        if (!this.input) {
+        const parsed = parseOffspringInput(this.input);
+        if (!parsed) {
             return [];
         }
-        let block = await getBlockByID(this.input);
-        const path = block.path.replace(/\.sy$/, '');
-        let nodes: IDocTreeNode[] = await listDocTree(block.box, path);
-        let listDocId = [];
-        const dfs = (node: IDocTreeNode) => {
-            listDocId.push(node.id);
-            if (node.children) {
-                for (let child of node.children) {
-                    dfs(child);
-                }
-            }
-        }
-        let root = {
-            id: this.input,
-            children: nodes
-        }
-        dfs(root);
-        // console.log(listDocId);
-
-        return listDocId ?? [];
+        // 传给文档 API 的必须是纯 ID, 深度只用于本地限深遍历
+        const maxDepth = parsed.depth === undefined ? Infinity : parsed.depth;
+        return await collectDocIdsByDepth(parsed.id, maxDepth);
     }
 }
 
@@ -236,7 +274,7 @@ class DocBacklinks extends MatchRule {
     }
 
     validateInput(): boolean {
-        return matchIDFormat(this.input) !== null;
+        return matchIDFormat(this.input);
     }
 
     async fetch() {
@@ -296,7 +334,7 @@ class DocBackmentions extends MatchRule {
     }
 
     validateInput(): boolean {
-        return matchIDFormat(this.input) !== null;
+        return matchIDFormat(this.input);
     }
 
     async fetch() {
@@ -343,7 +381,7 @@ class BlockBacklinks extends MatchRule {
     }
 
     validateInput(): boolean {
-        return matchIDFormat(this.input) !== null;
+        return matchIDFormat(this.input);
     }
 
     async fetch() {
@@ -539,7 +577,7 @@ class DailyNote extends MatchRule {
     }
 
     validateInput(): boolean {
-        return matchIDFormat(this.input) !== null;
+        return matchIDFormat(this.input);
     }
 
     async fetch() {

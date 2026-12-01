@@ -87,6 +87,12 @@ interface Window {
     };
 }
 
+/** 文档流排序依据与方向 */
+type FlowOrder = {
+    by: "fetch" | "title" | "siblingTitle";
+    dir: "asc" | "desc";
+};
+
 type TRuleType = "ChildDocument" 
     | "SQL" 
     | "IdList" 
@@ -102,6 +108,8 @@ interface IConfig {
     protyleTitle: boolean;
     breadcrumb: boolean;
     readonly: boolean;
+    /** 文档流排序依据与方向, 缺省时按检索顺序 */
+    order?: FlowOrder;
     dynamicLoading: {
         enabled: boolean;
         capacity: number;
@@ -180,5 +188,11 @@ interface ISettingItem {
         max: number;
         step: number;
     };
+}
+
+/** 构建期由 yaml-i18n 插件生成, 单独跑 tsc 时目录尚不存在 */
+declare module "@/../dev/i18n/zh_CN.json" {
+    const zh_CN: any;
+    export default zh_CN;
 }
 

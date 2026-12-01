@@ -4,6 +4,8 @@
     import { Dialog, showMessage } from "siyuan";
     import { i18n, confirmDialog, isMobile } from "@/utils";
     import { type MatchRule } from "@/rules";
+    import { type OrderApplyResult } from "@/sort";
+    import { byLabel, orderLabel, sortStatusText, sortText } from "@/sort-text";
 
     import DefaultSetting from "../config/default-setting.svelte";
     import { svelteDialog } from "@/libs/dialog";
@@ -16,8 +18,8 @@
     export let listDocumentIds: DocumentId[];
 
     export let dispatch: (key: string, detail: any) => void;
-    export let reInit: () => void;
-    export let updateLoadIdList: () => void;
+    export let reInit: () => Promise<void>;
+    export let reapplyOrder: (order: FlowOrder) => Promise<OrderApplyResult>;
 
     const ruleHash: string = rule.hash;
 
@@ -33,6 +35,62 @@
             config: config,
         });
     }
+
+    /** 归一化排序选择: 缺失或非法值回落到检索顺序/升序 */
+    const currentOrder = (order: FlowOrder = config.order): FlowOrder => {
+        const by = order?.by;
+        const dir = order?.dir;
+        return {
+            by: by === "title" || by === "siblingTitle" ? by : "fetch",
+            dir: dir === "desc" ? "desc" : "asc"
+        };
+    };
+    // 模板直接读取 selectedOrder, 让选中样式成为编译器可见的响应式依赖
+    let selectedOrder: FlowOrder = currentOrder(config.order);
+    $: selectedOrder = currentOrder(config.order);
+    const sortByOptions: FlowOrder["by"][] = ["fetch", "title", "siblingTitle"];
+    const dirOptions: FlowOrder["dir"][] = ["asc", "desc"];
+
+    /** 排序面板: 依据与方向两个字段, 逆序按钮走同一套重排流程 */
+    let showSortPanel = false;
+    let sortStatus = "";
+    const toggleSortPanel = () => {
+        showSortPanel = !showSortPanel;
+        if (showSortPanel) {
+            pinToolbar = true;
+            showToolbar = true;
+            sortStatus = `${sortText("current")}: ${orderLabel(currentOrder())}`;
+        }
+    };
+
+    const onOrderChange = async (by: FlowOrder["by"], dir: FlowOrder["dir"]) => {
+        const order: FlowOrder = { by, dir };
+        // config.order 是对象属性赋值, 不会触发 Svelte 的失效通知,
+        // 因此显式同步选中项, 保证面板打开时高亮立即跟随
+        config.order = order;
+        selectedOrder = currentOrder(order);
+        onConfigChanged();
+        sortStatus = sortText("processing");
+        try {
+            if (typeof reapplyOrder !== "function") {
+                throw new Error("reapplyOrder is not available");
+            }
+            const result = await reapplyOrder(order);
+            // 该结果已被更新的排序或刷新取代: 不覆盖状态, 也不提示成功
+            if (!result.applied) return;
+            sortStatus = `${orderLabel(order)} · ${sortStatusText(result.status)}`;
+            showMessage(`${sortText("title")}: ${orderLabel(order)}`, 3000);
+        } catch (e) {
+            sortStatus = sortText("failed");
+            console.error("[sy-docs-flow] apply order failed", e);
+            showMessage(sortText("failed"), 5000);
+        }
+    };
+
+    const toggleDirection = () => {
+        const order = currentOrder();
+        onOrderChange(order.by, order.dir === "asc" ? "desc" : "asc");
+    };
 
     function onRenameThis() {
         dispatch("renameThis", { ruleHash });
@@ -121,14 +179,25 @@
 
     /****** Button reload ******/
     let svgRefresh: SVGElement;
-    const onClickReload = () => {
+    /** 刷新或编辑输入会作废进行中的排序, 同步面板状态, 避免停在"处理中" */
+    const refreshSortStatus = () => {
+        if (showSortPanel) {
+            sortStatus = `${sortText("current")}: ${orderLabel(currentOrder())}`;
+        }
+    };
+    const onClickReload = async () => {
         svgRefresh.classList.add("fn__rotate");
         svgRefresh.style.setProperty("background-color", "unset");
         setTimeout(() => {
             svgRefresh.classList.remove("fn__rotate");
             svgRefresh.style.removeProperty("background-color");
         }, 1000);
-        reInit();
+        try {
+            await reInit();
+        } catch (e) {
+            console.error("[sy-docs-flow] reload failed", e);
+        }
+        refreshSortStatus();
         showMessage("Reload completed.");
     };
 
@@ -165,7 +234,9 @@
                 rule.hash = oldhash;
                 return;
             }
-            reInit();
+            reInit()
+                .catch((e) => console.error("[sy-docs-flow] reload failed", e))
+                .finally(refreshSortStatus);
         });
     };
 
@@ -278,14 +349,46 @@
             <svg
                 class="svg-button ariaLabel hide-if-very-narrow"
                 aria-label={i18n.button.reverse}
-                on:click={() => {
-                    listDocumentIds = listDocumentIds.reverse();
-                    updateLoadIdList();
-                }}
+                on:click={toggleDirection}
                 on:keypress={() => {}}
             >
                 <use xlink:href="#iconScrollVert"></use>
             </svg>
+
+            <div class="sort-wrap">
+                <button
+                    class="b3-button hide-if-very-narrow"
+                    title={sortText("title")}
+                    on:click={toggleSortPanel}
+                >
+                    {sortText("title")}
+                </button>
+                {#if showSortPanel}
+                    <div class="sort-panel">
+                        {#each sortByOptions as by}
+                            <button
+                                class="b3-button sort-option"
+                                class:sort-option--active={by === selectedOrder.by}
+                                on:click={() => onOrderChange(by, selectedOrder.dir)}
+                            >
+                                {byLabel(by)}
+                            </button>
+                        {/each}
+                        <div class="sort-divider" />
+                        {#each dirOptions as dir}
+                            <button
+                                class="b3-button sort-option"
+                                class:sort-option--active={dir === selectedOrder.dir}
+                                on:click={() => onOrderChange(selectedOrder.by, dir)}
+                            >
+                                {sortText(dir)}
+                            </button>
+                        {/each}
+                        <div class="sort-status">{sortStatus}</div>
+                        <div class="sort-hint">{sortText("hint")}</div>
+                    </div>
+                {/if}
+            </div>
 
             <svg
                 class="svg-button ariaLabel hide-if-very-narrow"
@@ -435,6 +538,55 @@
                 width: 100%;
             }
         }
+    }
+
+    .sort-wrap {
+        position: relative;
+    }
+
+    .sort-panel {
+        position: absolute;
+        top: 100%;
+        right: 0;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        width: 170px;
+        padding: 6px;
+        border-radius: 6px;
+        background-color: var(--b3-theme-surface);
+        box-shadow: 0 4px 12px var(--b3-theme-primary-light);
+    }
+
+    .sort-panel .sort-option {
+        text-align: left;
+        white-space: nowrap;
+    }
+
+    .sort-panel .sort-option--active {
+        background-color: var(--b3-theme-primary-light);
+    }
+
+    .sort-panel .sort-divider {
+        height: 1px;
+        background-color: var(--b3-border-color);
+    }
+
+    .sort-panel .sort-status,
+    .sort-panel .sort-hint {
+        padding: 4px 2px 0;
+        font-size: 12px;
+        color: var(--b3-theme-on-surface);
+        word-break: break-all;
+    }
+
+    .sort-panel .sort-status {
+        border-top: 1px solid var(--b3-border-color);
+    }
+
+    .sort-panel .sort-hint {
+        opacity: 0.7;
     }
 
     .docs-flow__toolbar svg.svg-button {

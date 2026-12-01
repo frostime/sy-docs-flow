@@ -52,7 +52,17 @@ After enabling the plugin, click the icon in the top bar and select the desired 
 
 2. Offspring document
 
-    Add all the offspring documents under a specific document tree.
+    Add documents from a specific document tree. The input accepts either `<id>` or `<id>:<depth>`:
+
+    - `<id>` keeps the existing behavior and traverses all levels.
+    - `<id>:0` includes only the root document.
+    - `<id>:N` includes the root and its first N levels; the root is level 0. For example, `20240101120000-abcdefg:2`.
+
+    The depth must be a non-negative integer. A leading zero is normalized (`<id>:02` becomes `<id>:2`), and empty, negative or decimal suffixes are rejected. Because the depth is part of the input, it is preserved in saved rules and shared links, and editing the value re-fetches the flow. Document APIs always receive the plain ID only.
+
+> The toolbar "Sort" button offers three criteria (fetch order / title across all docs / title among siblings) and two directions (ascending / descending), sharing one state with the "Reverse" button. Switching only reorders the current list without re-running the fetch rule; title sorting queries document info additionally. The choice is stored in the rule config and reapplied on reload.
+>
+> "Title among siblings" only preserves direct parent-child relationships present in the current result: a parent always stays before its children, no ancestors are fetched and no extra documents are added. If a parent is absent from the result, its child becomes an independent root in the title ordering.
 
 ## Open a document flow via block menu
 
@@ -70,7 +80,8 @@ After enabling the plugin, click the icon in the top bar and select the desired 
 
     - Jump: Open the outline of the current document stream and jump to the specified position
     - Reload: Reload the current Doc-flow
-    - Reverse: Sort the current Doc-flow in reverse order
+    - Reverse: Flip the current sort direction, using the same reorder path as "Sort"
+    - Sort: Choose a criterion (fetch order / title across all docs / title among siblings) and a direction (ascending / descending)
     - Edit: Manually change the values within the current Doc-flow rules (such as SQL statements, parent document ID, etc.)
     - More Config: See "Doc-flow Configuration"
     - Naming Tab: Name the current document stream.
