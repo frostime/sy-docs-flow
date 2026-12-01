@@ -19,7 +19,8 @@
 
     export let dispatch: (key: string, detail: any) => void;
     export let reInit: () => Promise<void>;
-    export let reapplyOrder: (order: FlowOrder) => Promise<OrderApplyResult>;
+    export let reapplyOrder: (order: FlowOrder) => Promise<OrderApplyResult | null>;
+    export let isLoading: boolean;
 
     const ruleHash: string = rule.hash;
 
@@ -64,6 +65,7 @@
     };
 
     const onOrderChange = async (by: FlowOrder["by"], dir: FlowOrder["dir"]) => {
+        if (isLoading) return;
         const order: FlowOrder = { by, dir };
         // config.order 是对象属性赋值, 不会触发 Svelte 的失效通知,
         // 因此显式同步选中项, 保证面板打开时高亮立即跟随
@@ -77,7 +79,7 @@
             }
             const result = await reapplyOrder(order);
             // 该结果已被更新的排序或刷新取代: 不覆盖状态, 也不提示成功
-            if (!result.applied) return;
+            if (!result || !result.applied) return;
             sortStatus = `${orderLabel(order)} · ${sortStatusText(result.status)}`;
             showMessage(`${sortText("title")}: ${orderLabel(order)}`, 3000);
         } catch (e) {
@@ -346,19 +348,21 @@
                 <use xlink:href="#iconRefresh"></use>
             </svg>
 
-            <svg
-                class="svg-button ariaLabel hide-if-very-narrow"
+            <button
+                type="button"
+                class="reverse-order ariaLabel hide-if-very-narrow"
                 aria-label={i18n.button.reverse}
+                disabled={isLoading}
                 on:click={toggleDirection}
-                on:keypress={() => {}}
             >
-                <use xlink:href="#iconScrollVert"></use>
-            </svg>
+                <svg aria-hidden="true"><use xlink:href="#iconScrollVert"></use></svg>
+            </button>
 
             <div class="sort-wrap">
                 <button
                     class="b3-button hide-if-very-narrow"
                     title={sortText("title")}
+                    disabled={isLoading}
                     on:click={toggleSortPanel}
                 >
                     {sortText("title")}
@@ -369,6 +373,7 @@
                             <button
                                 class="b3-button sort-option"
                                 class:sort-option--active={by === selectedOrder.by}
+                                disabled={isLoading}
                                 on:click={() => onOrderChange(by, selectedOrder.dir)}
                             >
                                 {byLabel(by)}
@@ -379,6 +384,7 @@
                             <button
                                 class="b3-button sort-option"
                                 class:sort-option--active={dir === selectedOrder.dir}
+                                disabled={isLoading}
                                 on:click={() => onOrderChange(selectedOrder.by, dir)}
                             >
                                 {sortText(dir)}
@@ -587,6 +593,30 @@
 
     .sort-panel .sort-hint {
         opacity: 0.7;
+    }
+
+    .reverse-order {
+        display: inline-flex;
+        padding: 2px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+
+        svg {
+            width: 18px;
+            height: 18px;
+        }
+
+        &:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        &:not(:disabled):hover {
+            color: var(--b3-theme-primary);
+            background-color: var(--b3-toolbar-hover);
+        }
     }
 
     .docs-flow__toolbar svg.svg-button {

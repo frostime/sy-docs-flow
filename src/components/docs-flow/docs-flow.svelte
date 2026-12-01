@@ -30,6 +30,7 @@
     let shiftLength: number = config.dynamicLoading.shift; //每次动态加载时的偏移量
     let loadIdList: DocumentId[] = []; //当前动态加载的文档列表
     let rawDocumentIds: DocumentId[] = []; //规则拉取到的原始顺序, 所有展示顺序都从它计算
+    let isLoading = true;
     const currentOrder = (): FlowOrder => {
         const order = config.order;
         const by = order?.by;
@@ -59,28 +60,36 @@
 
     const reInit = async () => {
         const seq = beginRequest();
-        const ids = await rule.fetch();
-        if (!isLatestRequest(seq)) return;
-        // 先等待转换结果, 校验序号后再写入, 避免旧刷新的结果覆盖原始列表
-        const parents = await firstPara2Parent(ids);
-        if (!isLatestRequest(seq)) return;
-        rawDocumentIds = parents;
-        const result = await applySort(rawDocumentIds, currentOrder(), navigator.language);
-        if (!isLatestRequest(seq)) return;
-        listDocumentIds = result.ids;
-        if (!ids || ids.length === 0) {
-            showMessage("No matching docs found.");
-            return;
-        }
-        updateLoadIdList();
-        // 自动应用排序失败或未完整应用时, 同样告知用户, 而不是静默回退原序
-        if (!result.status.applied) {
-            showMessage(sortStatusText(result.status), 5000);
+        isLoading = true;
+        try {
+            const ids = await rule.fetch();
+            if (!isLatestRequest(seq)) return;
+            // 先等待转换结果, 校验序号后再写入, 避免旧刷新的结果覆盖原始列表
+            const parents = await firstPara2Parent(ids);
+            if (!isLatestRequest(seq)) return;
+            rawDocumentIds = parents;
+            const result = await applySort(rawDocumentIds, currentOrder(), navigator.language);
+            if (!isLatestRequest(seq)) return;
+            listDocumentIds = result.ids;
+            if (!ids || ids.length === 0) {
+                showMessage("No matching docs found.");
+                return;
+            }
+            updateLoadIdList();
+            // 自动应用排序失败或未完整应用时, 同样告知用户, 而不是静默回退原序
+            if (!result.status.applied) {
+                showMessage(sortStatusText(result.status), 5000);
+            }
+        } finally {
+            // 旧刷新结束时不能提前恢复仍在等待新数据的排序控件。
+            if (isLatestRequest(seq)) isLoading = false;
         }
     };
 
     /** 工具栏更新排序依据/方向: 从原始顺序重排, 不重新拉取文档 */
-    export const reapplyOrder = async (order: FlowOrder): Promise<OrderApplyResult> => {
+    export const reapplyOrder = async (order: FlowOrder): Promise<OrderApplyResult | null> => {
+        // 排序不能作废正在获取新文档列表的请求。
+        if (isLoading) return null;
         const seq = beginRequest();
         const result = await applySort(rawDocumentIds, order, navigator.language);
         if (!isLatestRequest(seq)) {
@@ -267,6 +276,7 @@
         {dispatch}
         {reInit}
         {reapplyOrder}
+        {isLoading}
     />
 
     <div

@@ -1,3 +1,18 @@
+# Changelog
+
+## [Unreleased]
+
+## [0.15.0] - 2026-12-02
+
+### Added
+
+- 文档树规则支持 `<id>:<depth>` 输入，可限制向下遍历的层数；仅填写 ID 时仍显示全部层级。
+- 工具栏新增全局标题和同层标题排序，与逆序按钮共用排序方向，选择可随规则保存。[#81](https://github.com/frostime/sy-docs-flow/pull/81)
+
+### Fixed
+
+- 查询文档列表期间暂时禁用排序和逆序，避免切换顺序后丢弃新查询结果、继续显示旧内容或保持空白。
+
 ## v0.12.1
 
 - 🐛 fix: 如果超过 64 个文档，则会显示 undefined
@@ -114,3 +129,6 @@
 - 允许不显示文档顶栏 [#11](https://github.com/frostime/sy-docs-flow/issues/11)
 - 将嵌入块在文档流中打开 [#20](https://github.com/frostime/sy-docs-flow/issues/20)
 - 对外暴露 EventBus, 允许外部代码打开文档流 (见 README) [#22](https://github.com/frostime/sy-docs-flow/issues/22)
+
+[Unreleased]: https://github.com/frostime/sy-docs-flow/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/frostime/sy-docs-flow/compare/v0.14.0...v0.15.0
