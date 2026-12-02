@@ -1,3 +1,9 @@
+## [v0.15.1] 文档流插件 | Docs Flow
+
+- 修复插件清单缺少 `readme.default` 导致社区集市无法更新。
+
+Fix the missing `readme.default` manifest field that blocked the community bazaar update.
+
 ## [v0.15.0] 文档流插件 | Docs Flow
 
 - 文档树输入支持 `<id>:<depth>`，可限制遍历层数；不填深度时仍显示全部层级。

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-02
+
+### Fixed
+
+- 补充 `plugin.json` 的 `readme.default`，修复社区集市索引校验失败。
+
 ## [0.15.0] - 2026-12-02
 
 ### Added
